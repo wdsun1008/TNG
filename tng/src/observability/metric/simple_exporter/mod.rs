@@ -169,6 +169,57 @@ impl<T: SimpleMetricExporter> OpenTelemetryMetricExporterAdapter<T> {
                         None => None,
                     },
 
+                    opentelemetry_sdk::metrics::data::AggregatedMetrics::U64(
+                        opentelemetry_sdk::metrics::data::MetricData::Histogram(histogram),
+                    ) => match histogram.data_points().last() {
+                        Some(data_point) if data_point.count() > 0 => {
+                            let value = data_point.sum() as f64 / data_point.count() as f64;
+                            Some((
+                                serde_json::Number::from_f64(value).with_context(|| {
+                                    format!("Failed to convert num {value} to json")
+                                })?,
+                                histogram.time(),
+                                ValueType::Gauge,
+                                data_point.attributes().collect_vec(),
+                            ))
+                        }
+                        _ => None,
+                    },
+
+                    opentelemetry_sdk::metrics::data::AggregatedMetrics::I64(
+                        opentelemetry_sdk::metrics::data::MetricData::Histogram(histogram),
+                    ) => match histogram.data_points().last() {
+                        Some(data_point) if data_point.count() > 0 => {
+                            let value = data_point.sum() as f64 / data_point.count() as f64;
+                            Some((
+                                serde_json::Number::from_f64(value).with_context(|| {
+                                    format!("Failed to convert num {value} to json")
+                                })?,
+                                histogram.time(),
+                                ValueType::Gauge,
+                                data_point.attributes().collect_vec(),
+                            ))
+                        }
+                        _ => None,
+                    },
+
+                    opentelemetry_sdk::metrics::data::AggregatedMetrics::F64(
+                        opentelemetry_sdk::metrics::data::MetricData::Histogram(histogram),
+                    ) => match histogram.data_points().last() {
+                        Some(data_point) if data_point.count() > 0 => {
+                            let value = data_point.sum() / data_point.count() as f64;
+                            Some((
+                                serde_json::Number::from_f64(value).with_context(|| {
+                                    format!("Failed to convert num {value} to json")
+                                })?,
+                                histogram.time(),
+                                ValueType::Gauge,
+                                data_point.attributes().collect_vec(),
+                            ))
+                        }
+                        _ => None,
+                    },
+
                     _ => {
                         bail!("Unsupported data type");
                     }

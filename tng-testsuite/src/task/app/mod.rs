@@ -11,6 +11,7 @@ mod browser_client;
 mod http_client;
 mod http_server;
 mod load_balancer;
+mod post_decap_hook;
 mod tcp_client;
 mod tcp_server;
 
@@ -55,6 +56,12 @@ pub enum AppType {
         port: u16,
         http_proxy: Option<HttpProxy>,
     },
+    #[allow(dead_code)]
+    PostDecapHook {
+        socket_path: &'static str,
+        expected_dst_port: u16,
+        expect_attestation_token: bool,
+    },
 }
 
 #[async_trait]
@@ -66,6 +73,7 @@ impl Task for AppType {
             | AppType::HttpClientWithReverseProxy { .. }
             | AppType::TcpClient { .. } => "app_client",
             AppType::LoadBalancer { .. } => "load_balancer",
+            AppType::PostDecapHook { .. } => "post_decap_hook",
             #[cfg(feature = "js-sdk")]
             AppType::BrowserClient { .. } => "browser_client",
         }
@@ -79,6 +87,7 @@ impl Task for AppType {
             | AppType::HttpClientWithReverseProxy { .. }
             | AppType::TcpClient { .. } => NodeType::Client,
             AppType::LoadBalancer { .. } => NodeType::Middleware,
+            AppType::PostDecapHook { .. } => NodeType::Server,
             #[cfg(feature = "js-sdk")]
             AppType::BrowserClient { .. } => NodeType::Client,
         }
@@ -149,6 +158,19 @@ impl Task for AppType {
                     upstream_servers,
                     path_matcher,
                     rewrite_to,
+                )
+                .await
+            }
+            AppType::PostDecapHook {
+                socket_path,
+                expected_dst_port,
+                expect_attestation_token,
+            } => {
+                post_decap_hook::launch_post_decap_hook(
+                    token,
+                    socket_path,
+                    *expected_dst_port,
+                    *expect_attestation_token,
                 )
                 .await
             }

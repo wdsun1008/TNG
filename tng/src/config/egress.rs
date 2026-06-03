@@ -21,6 +21,9 @@ pub struct CommonArgs {
     pub ohttp: Option<OHttpArgs>,
 
     #[serde(default = "Option::default")]
+    pub post_decap_hook: Option<PostDecapHookArgs>,
+
+    #[serde(default = "Option::default")]
     pub direct_forward: Option<DirectForwardRules>,
 
     #[serde(default = "Option::default")]
@@ -28,6 +31,66 @@ pub struct CommonArgs {
 
     #[serde(flatten)]
     pub ra_args: RaArgsUnchecked,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PostDecapHookArgs {
+    #[serde(default)]
+    pub r#match: PostDecapHookMatchArgs,
+
+    pub endpoint: PostDecapHookEndpointArgs,
+
+    #[serde(default)]
+    pub protocol: PostDecapHookProtocol,
+
+    #[serde(default)]
+    pub fail_mode: PostDecapHookFailMode,
+
+    #[serde(default)]
+    pub include_attestation_token: bool,
+
+    #[serde(default = "default_post_decap_hook_connect_timeout_ms")]
+    pub connect_timeout_ms: u64,
+}
+
+const DEFAULT_POST_DECAP_HOOK_CONNECT_TIMEOUT_MS: u64 = 5000;
+
+fn default_post_decap_hook_connect_timeout_ms() -> u64 {
+    DEFAULT_POST_DECAP_HOOK_CONNECT_TIMEOUT_MS
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct PostDecapHookMatchArgs {
+    #[serde(default)]
+    pub ports: Vec<u16>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", deny_unknown_fields)]
+pub enum PostDecapHookEndpointArgs {
+    #[serde(rename = "unix")]
+    Unix { path: String },
+
+    #[serde(rename = "tcp")]
+    Tcp { host: String, port: u16 },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PostDecapHookProtocol {
+    #[default]
+    HttpConnect,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PostDecapHookFailMode {
+    Open,
+
+    #[default]
+    Closed,
 }
 
 /// Configuration for rats-TLS transport.
@@ -399,7 +462,10 @@ mod tests {
 
     use crate::config::TngConfig;
 
-    use super::{EgressNetfilterCaptureDst, EgressNetfilterCaptureDstArgs};
+    use super::{
+        EgressMode as ConfigEgressMode, EgressNetfilterCaptureDst, EgressNetfilterCaptureDstArgs,
+        PostDecapHookEndpointArgs,
+    };
 
     fn test_deserialize_egress_netfilter_common(value: serde_json::Value) -> Result<()> {
         let config: TngConfig = serde_json::from_value(value)?;
@@ -496,6 +562,85 @@ mod tests {
                 ]
             }
         ))?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_deserialize_post_decap_hook() -> Result<()> {
+        let config: TngConfig = serde_json::from_value(json!(
+            {
+                "add_egress": [
+                    {
+                        "netfilter": {
+                            "capture_dst": {
+                                "port": 8000
+                            }
+                        },
+                        "post_decap_hook": {
+                            "match": {
+                                "ports": [8000]
+                            },
+                            "endpoint": {
+                                "type": "unix",
+                                "path": "/run/cai/mcp-attest-proxy.sock"
+                            },
+                            "protocol": "http-connect",
+                            "fail_mode": "closed",
+                            "include_attestation_token": true
+                        },
+                        "attest": {
+                            "aa_addr": "unix:///run/confidential-containers/attestation-agent/attestation-agent.sock"
+                        }
+                    }
+                ]
+            }
+        ))?;
+        let hook = match &config.add_egress[0].egress_mode {
+            ConfigEgressMode::Netfilter(_) => config.add_egress[0]
+                .common
+                .post_decap_hook
+                .as_ref()
+                .expect("post_decap_hook should be configured"),
+            ConfigEgressMode::Mapping(_) => unreachable!(),
+        };
+        assert_eq!(hook.connect_timeout_ms, 5000);
+
+        let config: TngConfig = serde_json::from_value(json!(
+            {
+                "add_egress": [
+                    {
+                        "netfilter": {
+                            "capture_dst": {
+                                "port": 8000
+                            }
+                        },
+                        "post_decap_hook": {
+                            "endpoint": {
+                                "type": "tcp",
+                                "host": "127.0.0.1",
+                                "port": 47000
+                            },
+                            "fail_mode": "open",
+                            "connect_timeout_ms": 1234
+                        },
+                        "attest": {
+                            "aa_addr": "unix:///run/confidential-containers/attestation-agent/attestation-agent.sock"
+                        }
+                    }
+                ]
+            }
+        ))?;
+        let hook = config.add_egress[0]
+            .common
+            .post_decap_hook
+            .as_ref()
+            .expect("post_decap_hook should be configured");
+        assert_eq!(hook.connect_timeout_ms, 1234);
+        assert!(matches!(
+            &hook.endpoint,
+            PostDecapHookEndpointArgs::Tcp { .. }
+        ));
+
         Ok(())
     }
 

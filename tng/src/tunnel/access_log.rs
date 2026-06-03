@@ -42,6 +42,32 @@ impl Display for EgressMode {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct PostDecapHookAccessLog<'a> {
+    pub endpoint: Cow<'a, str>,
+    pub decision: PostDecapHookDecision,
+    pub latency_ms: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum PostDecapHookDecision {
+    Matched,
+    BypassedNoMatch,
+    BypassedFailOpen,
+    FailedClosed,
+}
+
+impl Display for PostDecapHookDecision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PostDecapHookDecision::Matched => write!(f, "matched"),
+            PostDecapHookDecision::BypassedNoMatch => write!(f, "bypassed_no_match"),
+            PostDecapHookDecision::BypassedFailOpen => write!(f, "bypassed_fail_open"),
+            PostDecapHookDecision::FailedClosed => write!(f, "failed_closed"),
+        }
+    }
+}
+
 #[derive(Debug)]
 #[allow(dead_code)]
 pub enum AccessLog<'a, T1: Debug + Display, T2: Debug + Display> {
@@ -68,6 +94,7 @@ pub enum AccessLog<'a, T1: Debug + Display, T2: Debug + Display> {
         egress_mode: EgressMode,
         /// The local address assigned when egress connected to upstream.
         upstream_local: Option<SocketAddr>,
+        post_decap_hook: Option<PostDecapHookAccessLog<'a>>,
     },
 }
 
@@ -104,12 +131,23 @@ impl<T1: Debug + Display, T2: Debug + Display> Display for AccessLog<'_, T1, T2>
                 downstream_local,
                 egress_mode,
                 upstream_local,
+                post_decap_hook,
             } => {
                 write!(f, "egress downstream_remote={downstream_remote} -> downstream_local={downstream_local}({egress_mode})")?;
                 if let Some(local) = upstream_local {
                     write!(f, " -> upstream_local={local}")?;
                 }
                 write!(f, " -> upstream_remote={upstream_remote}")?;
+                if let Some(hook) = post_decap_hook {
+                    write!(
+                        f,
+                        " post_decap_hook endpoint={} decision={}",
+                        hook.endpoint, hook.decision
+                    )?;
+                    if let Some(latency_ms) = hook.latency_ms {
+                        write!(f, " latency_ms={latency_ms:.2}")?;
+                    }
+                }
                 if *from_trusted_tunnel {
                     write!(f, " tunnel")?;
                 }

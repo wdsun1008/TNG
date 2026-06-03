@@ -16,6 +16,7 @@ use tokio_util::compat::TokioAsyncReadCompatExt as _;
 use tokio_util::io::ReaderStream;
 
 use crate::error::TngError;
+use crate::tunnel::attestation_result::AttestationResult;
 use crate::tunnel::egress::protocol::ohttp::security::api::OhttpServerApi;
 use crate::tunnel::egress::protocol::ohttp::security::context::TngStreamContext;
 use crate::tunnel::ohttp::key_config::PublicKeyData;
@@ -99,7 +100,8 @@ impl OhttpServerApi {
         );
 
         // Check metadata
-        self.validate_client_attestation_consistency(metadata.client_auth)
+        let attestation_result = self
+            .validate_client_attestation_consistency(metadata.client_auth)
             .await
             .map_err(TngError::MetadataValidateError)?;
 
@@ -134,7 +136,7 @@ impl OhttpServerApi {
         );
 
         // Forward the request to the upstream server
-        let response = context.forward_request(request, None).await?;
+        let response = context.forward_request(request, attestation_result).await?;
 
         tracing::debug!(
             status = ?response.status(),
@@ -192,7 +194,7 @@ impl OhttpServerApi {
     async fn validate_client_attestation_consistency(
         &self,
         client_auth: Option<ClientAuth>,
-    ) -> Result<()> {
+    ) -> Result<Option<AttestationResult>> {
         match (client_auth, self.ra_context.verify_context()) {
             (
                 Some(ClientAuth::AttestedPublicKey(AttestedPublicKey {
@@ -219,6 +221,8 @@ impl OhttpServerApi {
                         verifier
                             .verify_evidence(&token, &ReportData::Claims(userdata))
                             .await?;
+
+                        return Ok(Some(AttestationResult::from_token(token)));
                     }
                 }
             }
@@ -238,6 +242,6 @@ impl OhttpServerApi {
             }
         }
 
-        Ok(())
+        Ok(None)
     }
 }

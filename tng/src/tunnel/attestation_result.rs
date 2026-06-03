@@ -37,4 +37,8 @@ impl AttestationResult {
             token: Arc::new(token),
         }
     }
+
+    pub fn as_token_str(&self) -> &str {
+        self.token.as_str()
+    }
 }

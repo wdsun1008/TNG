@@ -122,6 +122,7 @@ pub mod tests {
                 }),
                 common:egress::CommonArgs{
                     direct_forward: None,
+                    post_decap_hook: None,
                     ohttp: Some(egress::OHttpArgs {
                         allow_non_tng_traffic_regexes: None,
                         cors: None,
